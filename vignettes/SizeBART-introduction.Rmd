@@ -1,0 +1,164 @@
+---
+title: "Introduction to SizeBART"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    fig_width: 7
+    fig_height: 3.5
+vignette: >
+  %\VignetteIndexEntry{Introduction to SizeBART}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.align = "center")
+```
+
+## Overview
+
+Bayesian additive regression trees (BART; Chipman, George and McCulloch, 2010)
+model a regression function as a sum of a fixed number of trees, usually 200.
+SizeBART learns the number of trees from the data instead. Each of `M.max`
+candidate trees is active with probability $\theta$, and
+$\theta \sim \mathrm{Beta}(a_\theta, b_\theta)$, so the number of active trees
+$M_{\mathrm{eff}}$ has a Beta-Binomial prior. Given $M_{\mathrm{eff}} = M$, the
+leaf values are $N(0, \sigma_\mu^2 / M)$, so the prior variance of the
+regression function does not depend on how many trees are active.
+
+The fit returns posterior draws of the regression function, as BART does, and
+also the posterior distribution of the number of trees. When the data support
+only a few trees, the fitted ensemble is small, which makes it faster to
+evaluate and easier to inspect.
+
+## A first example
+
+We simulate from the Friedman function with $n = 500$, ten covariates (five of
+them unrelated to the response) and noise standard deviation 1.
+
+```{r data}
+library(SizeBART)
+
+set.seed(1)
+n <- 500
+p <- 10
+X <- matrix(runif(n * p), n, p)
+f0 <- function(X) {
+  10 * sin(pi * X[, 1] * X[, 2]) + 20 * (X[, 3] - 0.5)^2 +
+    10 * X[, 4] + 5 * X[, 5]
+}
+y <- f0(X) + rnorm(n)
+X_test <- matrix(runif(200 * p), 200, p)
+```
+
+`SizeBART_schedule()` gives the recommended run length: 1000 burn-in sweeps and
+1000 retained draws at thinning interval 5. A shorter run keeps this vignette
+fast.
+
+```{r fit}
+fit <- SizeBART(X, y, x.test = X_test,
+                n.burn = 500, n.iter = 500, thin = 2,
+                verbose = FALSE, seed = 42)
+fit
+```
+
+The defaults are `M.max = 200` candidate trees and a $\mathrm{Beta}(1, 5)$
+prior on $\theta$, so the prior mean number of active trees is
+$200/6 \approx 33$.
+
+## The number of trees
+
+`summary()` reports the posterior of the number of active trees, of the
+inclusion probability $\theta$ and of the error standard deviation $\sigma$.
+
+```{r summary}
+summary(fit)
+```
+
+`SizeBART_meff()` estimates the posterior mean and standard deviation of the
+number of trees, and tail probabilities, in two ways: from a Rao-Blackwellized
+estimate of its probability function and from the counts visited by the chain.
+Monte Carlo standard errors need at least two batches of `rb.b = 500` retained
+sweeps.
+
+```{r meff}
+SizeBART_meff(fit, c = c(25, 50))
+```
+
+`plot()` shows the trace and the posterior histogram of the number of trees.
+
+```{r plot, fig.height = 3}
+plot(fit)
+```
+
+## Prediction
+
+Draws of the regression function at `x.test` are stored in the fit, and
+`predict()` summarizes them.
+
+```{r predict}
+pred <- predict(fit, X_test)
+rmse <- sqrt(mean((pred$posterior_mean - f0(X_test))^2))
+coverage <- mean(pred$lower <= f0(X_test) & f0(X_test) <= pred$upper)
+c(rmse = rmse, coverage = coverage)
+```
+
+To predict at covariate values that were not supplied at fit time, fit with
+`store.trees = TRUE`; `predict()` then evaluates the stored trees at any
+`newdata`.
+
+```{r store}
+fit2 <- SizeBART(X, y, n.burn = 500, n.iter = 500, thin = 2,
+                 verbose = FALSE, seed = 42, store.trees = TRUE)
+X_new <- matrix(runif(5 * p), 5, p)
+round(cbind(truth = f0(X_new), mean = predict(fit2, X_new)$posterior_mean), 2)
+```
+
+## Posterior draws
+
+`extract()` returns individual components of the fit.
+
+```{r extract}
+M_draws <- extract(fit, "M_eff")
+sigma2_draws <- extract(fit, "sigma2")
+f_test_draws <- extract(fit, "f_test")
+dim(f_test_draws)
+```
+
+## A fixed number of trees
+
+`SizeBART_control(ensemble = "fixed", M.fixed = m)` fits the same model with
+exactly `m` trees. Comparing it with the adaptive fit shows what the learned
+ensemble size gains or loses.
+
+```{r fixed}
+fit_fixed <- SizeBART(X, y, x.test = X_test,
+                      n.burn = 500, n.iter = 500, thin = 2,
+                      verbose = FALSE, seed = 42,
+                      control = SizeBART_control(ensemble = "fixed", M.fixed = 200))
+rmse_fixed <- sqrt(mean((predict(fit_fixed, X_test)$posterior_mean - f0(X_test))^2))
+c(adaptive = rmse, fixed_200 = rmse_fixed)
+c(adaptive = fit$time, fixed_200 = fit_fixed$time)
+```
+
+## Prior settings
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `M.max` | 200 | Number of candidate trees |
+| `a.theta`, `b.theta` | 1, 5 | Beta prior on the inclusion probability |
+| `alpha`, `beta` | 0.95, 2 | Tree prior: a node at depth $d$ splits with probability $\alpha(1+d)^{-\beta}$ |
+| `n.min` | 5 | Minimum number of training observations per leaf |
+| `sigma_mu2` | $\{(\max Y - \min Y)/4\}^2$ | Leaf scale; leaf variance is $\sigma_\mu^2 / M$ |
+| `nu`, `lambda` | 3, data based | Prior on $\sigma^2$, with its 90% quantile at a least-squares estimate |
+| `intercept` | `TRUE` | Intercept $\mu_0 \sim N(0, \sigma_{\mathrm{int}}^2)$ |
+
+The prior on the inclusion probability controls how many trees are expected
+a priori. Settings of the sampler are collected in `SizeBART_control()`; they
+change how the posterior is explored, not the posterior itself, and the
+defaults are recommended.
+
+## References
+
+Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian
+additive regression trees. *The Annals of Applied Statistics*, 4(1), 266--298.

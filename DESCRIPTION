@@ -1,0 +1,37 @@
+Package: SizeBART
+Title: Bayesian Additive Regression Trees with Adaptive Ensemble Size
+Version: 0.0.0
+Authors@R: c(
+    person("Saurabh", "Bhandari", email = "sbhandari52@uchicago.edu",
+           role = c("aut", "cre")),
+    person("Brian", "Chiu", role = "aut"),
+    person("Yuan", "Ji", role = "aut"))
+Description: Fits Bayesian additive regression trees in which the number of
+    trees is learned from the data. Each tree carries a binary inclusion
+    indicator under a Beta-Bernoulli prior, so the posterior describes how
+    many trees the data support instead of fixing the ensemble size in
+    advance. Posterior sampling uses a compiled collapsed birth-death
+    backfitting algorithm, and the fit returns a Rao-Blackwellized estimate
+    of the posterior distribution of the number of active trees together
+    with posterior predictions. The tree prior is the range-based prior
+    used by the 'BART' package, with a minimum leaf size.
+License: GPL (>= 3)
+URL: https://github.com/SBstats/SizeBART
+BugReports: https://github.com/SBstats/SizeBART/issues
+Depends: R (>= 4.1.0)
+Imports:
+    Rcpp (>= 1.0.0),
+    stats,
+    graphics
+LinkingTo:
+    Rcpp
+Suggests:
+    testthat (>= 3.0.0),
+    knitr,
+    rmarkdown,
+    BART
+VignetteBuilder: knitr
+Encoding: UTF-8
+Language: en-US
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.2
