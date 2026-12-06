@@ -182,8 +182,12 @@ List ts_run(List data, List params, NumericVector Yc, int n_burn, int n_keep, in
   for (int k = 1; k < KT; ++k) if (!(betas[k] < betas[k - 1]) || betas[k] < 0) stop("pt_betas must be strictly decreasing and >= 0");
   std::vector<std::unique_ptr<Sampler>> extra;
   std::vector<Sampler*> reps(1, &S);
-  for (int k = 1; k < KT; ++k) { extra.emplace_back(new Sampler(D, P)); extra.back()->init(Yc.begin(), Minit, P.sigma2init);
-    if (P.initPrior) extra.back()->initFromPrior(); reps.push_back(extra.back().get()); }
+  for (int k = 1; k < KT; ++k) {
+    extra.emplace_back(new Sampler(D, P));
+    extra.back()->init(Yc.begin(), Minit, P.sigma2init);
+    if (P.initPrior) extra.back()->initFromPrior();
+    reps.push_back(extra.back().get());
+  }
   std::vector<int> slot(KT), tempOf(KT), lastEnd(KT, -1), roundTrips(KT, 0);
   std::vector<double> swAtt(std::max(0, KT - 1), 0.0), swAcc(std::max(0, KT - 1), 0.0);
   for (int k = 0; k < KT; ++k) { slot[k] = k; tempOf[k] = k; if (KT > 1) reps[k]->setBeta(betas[k]); }
